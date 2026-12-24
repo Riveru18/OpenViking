@@ -1,0 +1,48 @@
+name: Personal STG Kernel Build
+
+on:
+  push:
+    branches:
+      - ci/stg-kernel-bijiangyuan-a5ec3bac
+
+permissions:
+  contents: read
+
+jobs:
+  build-amd64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: a5ec3bacda9684d0a9f94a8a74c7d4eaeaa0dde3
+          persist-credentials: false
+          submodules: recursive
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the pinned OpenViking source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a5ec3bacda9684d0a9f94a8a74c7d4eaeaa0dde3
+          docker buildx build --platform linux/amd64 --load \
+            --build-arg OPENVIKING_VERSION=0.5.9.6+eventtracking.a5ec3bac \
+            --label org.opencontainers.image.revision=a5ec3bacda9684d0a9f94a8a74c7d4eaeaa0dde3 \
+            --label org.opencontainers.image.source=https://github.com/Riveru18/OpenViking \
+            --tag openviking-stg-kernel:v0.5.9.6-bijiangyuan.20261224-a5ec3bac .
+          docker image inspect openviking-stg-kernel:v0.5.9.6-bijiangyuan.20261224-a5ec3bac \
+            --format '{{.Os}}/{{.Architecture}} {{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' > image-info.txt
+          cat image-info.txt
+          grep -q '^linux/amd64 ' image-info.txt
+          docker run --rm --entrypoint /app/.venv/bin/python openviking-stg-kernel:v0.5.9.6-bijiangyuan.20261224-a5ec3bac \
+            -c 'import openviking, openviking_gateway; from importlib.metadata import version; print(version("openviking"))'
+          docker image save openviking-stg-kernel:v0.5.9.6-bijiangyuan.20261224-a5ec3bac | gzip -1 > openviking-stg-kernel.tar.gz
+          sha256sum openviking-stg-kernel.tar.gz > openviking-stg-kernel.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openviking-stg-kernel-amd64-a5ec3bac
+          path: |
+            image-info.txt
+            openviking-stg-kernel.sha256
+            openviking-stg-kernel.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
